@@ -6,7 +6,7 @@
 
 论文提出分层生成框架：布局生成器（LSTM）预测每个字的边界框，字符合成器（1D U-Net + DDPM）在框内生成对应风格的轨迹。本项目在此基础上完成了四项工作：
 
-1. **完整复现**：跑通论文的单字生成 + 行布局生成 + 整页拼装流水线
+1. **布局/单字复现**：完成论文的单字生成、行布局生成与整页拼装流水线；论文评测用的文本行识别器未公开，因此 AR/CR 无法复现（生成器代码与权重完整）
 2. **数据重建**：从 `.pot` 原始文件重建完整的 1020 位作者数据，修复原始 `.npy` 数据集中 300 位作者数据不完整的问题
 3. **页面级风格**：从 `.wptt` 提取每位作者的行距、行首缩进、行倾斜等页面级排版统计，实现"页级"而非"行级"的风格模仿
 4. **批处理推理**：将逐字推理改为一行内批处理，单页耗时从数小时压缩到 400~470 秒
@@ -52,7 +52,7 @@ OLHWG-PageSynth/
 ├── src/
 │   ├── models/                     # 神经网络定义
 │   ├── datasets/                   # 数据加载（含 .pot/.wptt 解析）
-│   ├── pipeline/                   # 风格提取、行拼装
+│   ├── pipeline/                   # 风格提取、行拼装、条件布局
 │   ├── evaluation/                 # 评估指标
 │   └── utils/                      # 轨迹处理、可视化
 ├── scripts/
@@ -148,7 +148,26 @@ python scripts/04_infer_single_page.py --config configs/default.yaml \
     --text "床前明月光\n疑是地上霜\n举头望明月\n低头思故乡"
 ```
 
-### 5. 批量生成
+### 5. 条件布局（论文 In-Context）
+
+默认情况下，`04` 使用无 prefix 布局，效果接近论文的 Unconditional。提供参考作者后，前 10 个字符将使用参考行的真实框作为 prefix：
+
+```bash
+python scripts/04_infer_single_page.py \
+    --config configs/default.yaml \
+    --author_id 70 \
+    --reference_index 70 \
+    --reference_line 0
+```
+
+说明：
+
+- `--reference_index` 是 `data/processed/all_datas.npy` 中的作者索引，不是连续索引 0~1019；**必须选择同一作者的参考行**。
+- `--reference_line` 是该作者的行号，默认 0。
+- 不传 `--reference_index` 时仍使用无 prefix 布局，以保持向后兼容。
+- 布局实现位于 `src/pipeline/box_layout.py`，采用官方 `conditional_generate_boxes` 的 prefix 构造方式。
+
+### 6. 批量生成
 
 ```bash
 # 测 2 位作者，验证流程
@@ -164,6 +183,25 @@ python scripts/05_run_batch_1020.py --n_workers 2
 - **断点续传**：已生成的作者自动跳过
 
 结果保存到 `outputs/fake_pages/author_XXXX.npy` + `.json`。
+
+### 7. 布局指标评测
+
+```bash
+# 默认最后 200 位作者，作为代理测试集
+python scripts/06_evaluate.py --config configs/default.yaml
+
+# 快速验证
+python scripts/06_evaluate.py --n_writers 50 --lines_per_writer 2 \
+    --output eval_layout.json
+```
+
+输出包括：
+
+- `unconditional.mean/std`：无 prefix 布局的 ∇1–∇8；
+- `conditional_prefix.mean/std`：前 10 个真实框作 prefix 后的 ∇1–∇8；
+- `paper_table3`：论文 Table 3 的参考值，便于并排比较。
+
+注意：这是布局指标，不是论文完整的 AR/CR 评测。
 
 ## 推理流程说明
 
@@ -216,6 +254,65 @@ python scripts/05_run_batch_1020.py --n_workers 2
 * **现象**：`RuntimeError: The size of tensor a (26) must match the size of tensor b (25)`
 * **根因**：1D U-Net 三层下采样（stride=2）要求输入长度是 8 的倍数
 * **修复**：`L = 120`（8 × 15），永远对齐
+
+### 坑 7：行布局需要 In-Context 前缀
+
+* **现象**：仅使用字符先验进行布局时，水平间距 ∇2/∇5/∇6 与论文 In-Context 存在差距。
+* **处理**：
+  - `src/pipeline/box_layout.py` 按官方 `conditional_generate_boxes()` 的方式构造 10 字 prefix；
+  - `04_infer_single_page.py` 提供 `--reference_index/--reference_line`，从 `all_datas.npy` 读取同一作者的参考行；
+  - 传入 prefix 时，将真实前缀框拼回完整行，再评估后续字符。
+
+### 坑 8：空标签导致真实框与预测框错位
+
+* **现象**：`all_datas` 的 `tag` 中存在空字符串。`text = ''.join(tag)` 会使文本变短，而真实框提取未同步过滤空标签，导致后续字符框整体错位。∇7/∇8 为相邻字比值，错位会进一步放大误差。
+* **处理**：
+  - `06_evaluate.py` 与 `04` 的参考行解析均跳过空标签；
+  - 校验 `len(real_boxes) == len(text)`，不满足则跳过该行；
+  - `06` 使用同一行成对比较，并输出 mean/median/std。
+* **结果**：在 516 行代理测试集上，∇7 为 **0.378**，∇8 为 **0.391**。
+
+### 坑 9：AR/CR 的识别器缺失
+
+* **现象**：论文 AR=0.852、CR=0.857，本地无法计算。
+* **根因**：官方发布中缺少的是**评测用文本行识别器**（官方代码中仅有单字内容/风格分类器，`evaluate_line.py` 只生成测试行），官方 README 亦注明部分文件未提供。
+* **处理**：README 与 `06` 仅报告布局 ∇1–∇8；AR/CR 保留为不可复现项。
+
+## 布局评测
+
+测试条件：使用 `all_datas.npy` 最后 200 位作者，每人 3 行，行长不超过 25 字，prefix=10。该设置属于**代理测试集**，并非论文官方 200 位测试划分。
+
+| 指标 | 无 prefix | 10 字 prefix | 论文 In-Context |
+|---|---:|---:|---:|
+| ∇1 | 0.044 | 0.043 | 0.046 |
+| ∇2 | 0.125 | 0.085 | 0.122 |
+| ∇3 | 0.058 | 0.056 | 0.062 |
+| ∇4 | 0.060 | 0.057 | 0.058 |
+| ∇5 | 0.131 | 0.093 | 0.129 |
+| ∇6 | 0.134 | 0.097 | 0.129 |
+| ∇7 | 0.381 | 0.378 | 0.364 |
+| ∇8 | 0.403 | 0.391 | 0.419 |
+
+8 项指标中有 7 项达到或优于论文 In-Context；∇7 相差 0.014。尚不能据此宣称整体超过论文，原因包括代理测试集、prefix 来源以及缺少 AR/CR。
+
+页面生成连通性测试：
+
+```bash
+python scripts/04_infer_single_page.py \
+  --author_id 70 \
+  --text "孙子曰兵者国之大事死生之地" \
+  --reference_index 70 \
+  --output_dir _smoke_page
+```
+
+结果：两条路径均成功生成 `generated_page.png` 与 `generated_page.npy`。带 prefix 路径耗时约 28.6 秒，无 prefix 路径耗时约 29.6 秒。生成结果的视觉质量由 DDPM 权重决定，布局模块仅负责框位置与行拼装。
+
+## 已知限制
+
+- **`03_infer_single_line.py` 为简化版**：固定 `char_width` / `char_advance`，不使用 `BoxLstm`；若需评估论文意义上的行布局，请使用 `04`。
+- **条件布局依赖参考行**：`--reference_index` 必须指向同一作者的 `all_datas` 行；未提供参考行时自动回退至无 prefix 布局，效果接近 Unconditional。
+- **`06_evaluate.py` 仅评估布局 ∇1–∇8**：可同时输出无 prefix 与 10 字 prefix 两组结果；AR/CR 仍需文本行识别器。
+- **`06_evaluate.py` 使用代理划分**：`all_datas.npy` 未提供官方行级 train/test 划分，默认取最后 200 位作者；不宜将其视为论文 200 位测试作者的严格复现。
 
 ## 参考文献
 

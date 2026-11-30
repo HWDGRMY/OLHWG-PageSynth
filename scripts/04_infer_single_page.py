@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python
+#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
 @file: 04_infer_single_page.py
@@ -30,6 +30,7 @@ from src.models.style_encoder import StyleEncoder
 from src.models.box_lstm import BoxLstm
 from src.utils.draw_utils import draw_page
 from src.datasets.load_wptt import load_wptt
+from src.pipeline.box_layout import boxes_from_lstm, hwcd_to_bboxes
 
 logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s - %(levelname)s - %(message)s')
@@ -48,6 +49,10 @@ def parse_args():
     p.add_argument('--text', type=str, default=None,
                    help="可选：手动指定文本，覆盖测试页。用 \\n 表示换行。")
     p.add_argument('--output_dir', type=str, default='outputs/pages')
+    p.add_argument('--reference_index', type=int, default=None,
+                   help="all_datas.npy 中参考行的作者索引；提供后启用 In-Context 布局")
+    p.add_argument('--reference_line', type=int, default=0,
+                   help="参考行在该作者中的行号（默认 0）")
     return p.parse_args()
 
 
@@ -127,38 +132,57 @@ def load_test_page_text(orig_id, split_yaml_path='configs/author_split.yaml'):
 # ============================================================
 # 布局生成
 # ============================================================
-def predict_boxes(box_lstm, text, dictionary, char_boxes, device):
-    box_lstm.eval()
-    len_tag = len(text)
-    ref_seq = np.zeros((1, len_tag, 6), dtype=np.float32)
-    for i, ch in enumerate(text):
-        if ch not in dictionary:
-            ref_seq[0, i] = [0.5, 0.05, 0.5, 0.05, 0.5, 0.05]
-            continue
-        idx = dictionary.index(ch)
-        ref_seq[0, i, 0] = char_boxes[idx]['h'][0]
-        ref_seq[0, i, 1] = char_boxes[idx]['h'][1]
-        ref_seq[0, i, 2] = char_boxes[idx]['w'][0]
-        ref_seq[0, i, 3] = char_boxes[idx]['w'][1]
-        ref_seq[0, i, 4] = char_boxes[idx]['center'][0]
-        ref_seq[0, i, 5] = char_boxes[idx]['center'][1]
-    ref_seq_t = torch.from_numpy(ref_seq).float().to(device)
+def predict_boxes(box_lstm, text, dictionary, char_boxes, device,
+                  prefix_boxes=None):
+    """预测一行布局。
 
-    with torch.no_grad():
-        box_list = box_lstm.get_box(ref_seq_t)
-    full_box = torch.cat(box_list).detach().cpu().numpy()[:, 0, :]
+    prefix_boxes 不为 None 时走论文的 In-Context：
+    前 P 个框使用同一作者参考行的真实框，后续由 LSTM 生成。
+    """
+    boxes = boxes_from_lstm(
+        box_lstm, text, dictionary, char_boxes, device,
+        prefix_boxes=prefix_boxes,
+    )
+    return hwcd_to_bboxes(boxes)
 
-    bboxes = []
+
+def load_reference_boxes(all_datas, writer_index, line_id=0):
+    """从 all_datas 取一条真实参考行，返回 [h,w,center,delta] 框。"""
+    if writer_index is None or not (0 <= writer_index < len(all_datas)):
+        return None
+    data = all_datas[writer_index]
+    n = int(data.get('line_num', 0))
+    if n <= 0:
+        return None
+    line_id = int(line_id) % n
+    tag = data.get(f'{line_id}tag')
+    duration = data.get(f'{line_id}duration')
+    traj = data.get(f'{line_id}')
+    if tag is None or duration is None or traj is None:
+        return None
+
+    dur = np.array([0] + list(duration))
+    idx = np.cumsum(dur)
+    line = np.asarray(traj, dtype=np.float32).copy()
+    line[:, 0:2] = np.cumsum(line[:, 0:2], axis=0)
+
+    boxes = []
     x_left = 0.0
-    for i in range(full_box.shape[0]):
-        h, w, c, d = full_box[i]
-        ymax = c + h / 2
-        ymin = c - h / 2
-        xmin = x_left + d
-        xmax = xmin + w
-        bboxes.append([ymax, ymin, xmax, xmin])
+    for k in range(len(tag)):
+        # 空标签没有字符框，避免和后续字符错位
+        if not tag[k]:
+            continue
+        part = line[idx[k]:idx[k + 1]]
+        if len(part) == 0:
+            continue
+        h = float(part[:, 1].max() - part[:, 1].min())
+        w = float(part[:, 0].max() - part[:, 0].min())
+        c = float((part[:, 1].max() + part[:, 1].min()) / 2.0)
+        xmin = float(part[:, 0].min())
+        xmax = float(part[:, 0].max())
+        boxes.append([h, w, c, xmin - x_left])
         x_left = xmax
-    return bboxes
+    return np.asarray(boxes, dtype=np.float32)
 
 
 def build_real_lengths(writer_chars):
@@ -299,6 +323,29 @@ def main():
     avg_char_w = float(np.mean(valid_widths)) if valid_widths else 0.5
     logger.info(f"avg char width={avg_char_w:.3f}")
 
+    # 条件布局参考行：提供 --reference_index 时启用论文 In-Context
+    reference_boxes = None
+    if args.reference_index is not None:
+        all_datas_path = Path(config['data']['all_datas_npy'])
+        if not all_datas_path.exists():
+            logger.warning(f"参考行数据不存在: {all_datas_path}，回退无 prefix 布局")
+        else:
+            all_datas = np.load(all_datas_path, allow_pickle=True)
+            reference_boxes = load_reference_boxes(
+                all_datas, args.reference_index, args.reference_line
+            )
+            if reference_boxes is None or len(reference_boxes) < 3:
+                logger.warning("参考行无效，回退无 prefix 布局")
+                reference_boxes = None
+            else:
+                logger.info(
+                    f"条件布局: reference_index={args.reference_index}, "
+                    f"reference_line={args.reference_line}, "
+                    f"prefix={min(10, len(reference_boxes))} 框"
+                )
+    else:
+        logger.warning("未提供 --reference_index，使用无 prefix 布局（Unconditional 风格）")
+
     # 文本来源
     if args.text:
         raw_lines = [l.strip() for l in args.text.replace('\\n', '\n').split('\n') if l.strip()]
@@ -325,7 +372,11 @@ def main():
         logger.info(f"[{li + 1}/{len(lines_info)}] indent={line_indent:.3f} | "
                     f"{line_text[:30]}{'...' if len(line_text) > 30 else ''}")
         try:
-            boxes = predict_boxes(box_lstm, line_text, dictionary, char_boxes, device)
+            prefix = reference_boxes[:10] if reference_boxes is not None else None
+            boxes = predict_boxes(
+                box_lstm, line_text, dictionary, char_boxes, device,
+                prefix_boxes=prefix,
+            )
             char_trajs = gen_char_trajs(
                 line_text, ddpm, mydict, style_features, device,
                 real_lens=real_lens, L=CHAR_SEQ_LEN,
