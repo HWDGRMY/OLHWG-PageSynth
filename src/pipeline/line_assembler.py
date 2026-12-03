@@ -95,7 +95,7 @@ def _generate_char_traj(char: str, ddpm, mydict: List[str],
              + [char_id] * (char_active_len - 2)
              + [END_TOKEN]
              + [EOS_TOKEN] * (L - char_active_len))
-    duration = [[char_active_len, L - char_active_len]]
+    duration = [char_active_len, L - char_active_len]
 
     with torch.no_grad():
         traj = ddpm.generate([label], [duration], style_features)
@@ -116,27 +116,15 @@ def generate_line(text: str, ddpm, style_encoder, box_lstm,
                    y_offset: float = 0.0,
                    char_active_len: int = DEFAULT_CHAR_ACTIVE_LEN,
                    char_width: float = 0.7,
-                   char_advance: float = 0.8) -> np.ndarray:
-    """生成一整行手写轨迹（不使用布局 LSTM，仅按固定宽度水平铺开）。
+                   char_advance: float = 0.8,
+                   bboxes=None) -> np.ndarray:
+    """生成一整行手写轨迹。
 
-    用于 03_infer_single_line.py 快速验证；正式整页生成请用
-    page_generator.generate_page（它带 box_lstm 布局预测）。
+    bboxes 为空时沿用固定字宽/步进，仅作兼容；
+    传入 bboxes 时使用 BoxLstm 预测的 [ymax,ymin,xmax,xmin] 布局。
 
     Args:
-        text: 一行文本。
-        ddpm: DDPM 模型。
-        style_encoder: 风格编码器（此处不直接用，保留接口一致）。
-        box_lstm: 布局 LSTM（此处不直接用，保留接口一致）。
-        device: 计算设备。
-        mydict: 字符 → id 字典。
-        style_features: 长度 4 的风格特征列表，**不能为 None**。
-        y_offset: 该行的垂直偏移。
-        char_active_len: 每个字的活跃步数。
-        char_width: 每个字在行内占据的宽度。
-        char_advance: 相邻字的 x 推进量。
-
-    Returns:
-        (N, 3) 整行绝对坐标轨迹。
+        bboxes: 与过滤后文本等长的字符框列表，可选。
     """
     if style_features is None:
         raise ValueError(
@@ -165,21 +153,23 @@ def generate_line(text: str, ddpm, style_encoder, box_lstm,
     line_traj = np.array([[0.0, 0.0, -1.0]], dtype=np.float32)
     x_cursor = 0.0
 
-    for char_traj in all_char_trajs:
+    for i, char_traj in enumerate(all_char_trajs):
         # 每个字先归一化
         char_traj = clear_traj(char_traj)
         char_traj = down_sample(char_traj)
         char_traj = center_and_normalize(char_traj)
 
-        # 直接用 put_char 也可以，但这里明确用固定框
-        bbox = [
-            y_offset + 0.5,   # ymax
-            y_offset - 0.5,   # ymin
-            x_cursor + char_width,   # xmax
-            x_cursor,                # xmin
-        ]
+        if bboxes is not None and i < len(bboxes):
+            bbox = bboxes[i]
+        else:
+            bbox = [
+                y_offset + 0.5,   # ymax
+                y_offset - 0.5,   # ymin
+                x_cursor + char_width,   # xmax
+                x_cursor,                # xmin
+            ]
         scaled = put_char(char_traj, bbox, normalize_first=False)
         line_traj = np.concatenate([line_traj, scaled], axis=0)
-        x_cursor += char_advance
+        x_cursor = float(bbox[2]) if bboxes is not None and i < len(bboxes) else x_cursor + char_advance
 
     return line_traj[1:]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-@file: 06_evaluate.py
+@file: evaluate_layout.py
 @description: 按论文 Table 3 的 ∇1–∇8 评估本地行布局（不含 AR/CR）。
 
 说明：
@@ -19,7 +19,7 @@ import numpy as np
 import torch
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from src.models.box_lstm import BoxLstm

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-@file: 04_infer_single_page.py
+@file: infer_single_page.py
 @description: 单页生成 —— 连续索引 0~1019 作为 author_id。
               - 用 writer_id_map.json 反查原编号
               - 从原作者测试页 .wptt 提取文本（也可 --text 覆盖）
@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 os.chdir(PROJECT_ROOT)
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -288,7 +288,7 @@ def main():
     # 风格特征（用连续索引）
     cache = Path(config['paths']['style_cache_dir']) / f"{cont_idx}.pt"
     if not cache.exists():
-        logger.error(f"Style cache missing: {cache}. Run 01_prepare_data.py first.")
+        logger.error(f"Style cache missing: {cache}. Run prepare_data.py first.")
         return
     style_features = [t.to(device) for t in torch.load(cache, map_location='cpu')]
     logger.info(f"Loaded style features: {cache}")

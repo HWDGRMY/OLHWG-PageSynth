@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-@file: 00d_rebuild_datas_from_pot.py
+@file: rebuild_datas.py
 @description: 从 .pot 文件重建 datas_full.npy。
               连续索引 0~1019 作为 key，同时保存原编号映射表。
 """
@@ -12,7 +12,7 @@ import sys
 import json
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 os.chdir(PROJECT_ROOT)
 sys.path.insert(0, str(PROJECT_ROOT))
 

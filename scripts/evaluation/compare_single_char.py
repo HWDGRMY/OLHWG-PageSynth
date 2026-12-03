@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-@file: compare_official.py
+@file: compare_single_char.py
 @description: 完全照抄官方 train_ddpm.py::test_model 的推理方式，
               一次生成 bs=10 个字，跑 3 轮，用于判断：
               - 如果官方方式也崩 → 模型上限
@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 os.chdir(PROJECT_ROOT)
 sys.path.insert(0, str(PROJECT_ROOT))
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-@file: 01_prepare_data.py
+@file: prepare_data.py
 @description: 从 datas_full.npy 提取 1020 位作者的风格特征，缓存到 style_features/。
               连续索引 0~1019 作为 key，与 datas_full.npy 一致。
 """
@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 os.chdir(PROJECT_ROOT)
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -100,7 +100,7 @@ def main():
     # 加载 writer_id_map（用于后续反查原编号）
     map_path = Path('data/processed/writer_id_map.json')
     if not map_path.exists():
-        logger.error(f"{map_path} 不存在，先跑 00d_rebuild_datas_from_pot.py")
+        logger.error(f"{map_path} 不存在，先跑 rebuild_datas.py")
         return
 
     # 加载风格编码器

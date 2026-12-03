@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-@file: 00c_build_page_stats.py
+@file: build_page_stats.py
 @description: 从 .wptt 提取每位作者的行距、行倾斜统计量。
               - 行距：相邻行 y 间距 / 平均字高（归一化）
               - 行倾斜：每行字符中心点线性回归斜率
@@ -13,7 +13,7 @@ import sys
 import logging
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 os.chdir(PROJECT_ROOT)
 sys.path.insert(0, str(PROJECT_ROOT))
 

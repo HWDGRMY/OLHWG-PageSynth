@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-@file: 02_train_layout.py
+@file: train_layout.py
 @description: 训练行布局生成器 (LSTM)
-@usage: python scripts/02_train_layout.py --config configs/default.yaml
+@usage: python scripts/train_layout.py --config configs/default.yaml
 """
 
 import argparse
@@ -13,7 +13,7 @@ import torch
 from pathlib import Path
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
+sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from src.models.box_lstm import Box_Lstm
 # 假设你在 src/datasets 下实现了 get_line_batch 用于加载 all_datas.npy

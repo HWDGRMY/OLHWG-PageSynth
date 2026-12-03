@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-@file: 00b_build_char_lengths.py
+@file: build_char_lengths.py
 @description: 统计每个字符在行数据集中的平均轨迹长度，输出 char_lengths.npy。
 """
 
@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 os.chdir(PROJECT_ROOT)
 sys.path.insert(0, str(PROJECT_ROOT))
 
