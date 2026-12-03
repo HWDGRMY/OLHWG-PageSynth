@@ -151,19 +151,23 @@ data/raw/
 
 从 HuggingFace 下载预训练权重到 `checkpoints/pretrained/`：
 
-```text
-unetddpm450000.pth
-style_encoder450000.pth
-boxlstm3000.pth
+```bash
+wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/unetddpm450000.pth
+wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/style_encoder450000.pth
+wget https://raw.githubusercontent.com/singularityrms/OLHWG/main/bonibox_gen/boxlstm3000.pth
 ```
+
+也可以直接打开数据集页面：
+
+<https://huggingface.co/datasets/Immortalman12/OLHWD/tree/main>
 
 从 HuggingFace 下载辅助 `.npy` 到 `data/processed/`：
 
-```text
-all_datas.npy
-dictionary.npy
-mydict.npy
-test_datas.npy
+```bash
+wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/all_datas.npy
+wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/dictionary.npy
+wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/mydict.npy
+wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/test_datas.npy
 ```
 
 执行数据预处理：
