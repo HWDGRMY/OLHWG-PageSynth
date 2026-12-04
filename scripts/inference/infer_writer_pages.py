@@ -53,6 +53,18 @@ def parse_args():
     p.add_argument('--seed', type=int, default=None)
     p.add_argument('--allow_no_reference', action='store_true',
                    help='默认禁止：无 all_datas 官方行参考的页不生成；仅调试时显式允许')
+    p.add_argument('--tilt_mode', default='page_stats', choices=['none', 'page_stats', 'fixed'],
+                   help='无参考时的行倾斜来源；有参考时始终不倾斜')
+    p.add_argument('--tilt_scale', type=float, default=1.0,
+                   help='page_stats 倾斜的缩放系数')
+    p.add_argument('--tilt_value', type=float, default=0.0,
+                   help='tilt_mode=fixed 时使用的倾斜斜率')
+    p.add_argument('--tilt_max', type=float, default=0.08,
+                   help='无参考倾斜斜率绝对值上限')
+    p.add_argument('--indent_jitter', type=float, default=0.02,
+                   help='缩进扰动的最大绝对幅度，布局坐标单位')
+    p.add_argument('--y_jitter_ratio', type=float, default=0.08,
+                   help='行距扰动的最大相对幅度，例如 0.08 表示正负 8 个百分点')
     return p.parse_args()
 
 
@@ -221,6 +233,8 @@ def _author_page_paths(entry):
 
 def main():
     args = parse_args()
+    if args.indent_jitter < 0 or args.y_jitter_ratio < 0 or args.tilt_max < 0:
+        raise SystemExit('indent_jitter、y_jitter_ratio、tilt_max 不能为负数')
     if args.seed is not None:
         np.random.seed(args.seed)
         torch.manual_seed(args.seed)
@@ -293,7 +307,14 @@ def main():
         s = page_stats.get(orig, {})
         y_ratio = float(s.get('y_spacing_mean', 1.85))
         y_std = max(float(s.get('y_spacing_std', 0.15)), 0.05)
-        slope = float(s.get('slope_median', 0.0))
+        raw_slope = float(s.get('slope_median', 0.0))
+        if args.tilt_mode == 'none':
+            slope = 0.0
+        elif args.tilt_mode == 'fixed':
+            slope = float(args.tilt_value)
+        else:
+            slope = raw_slope * float(args.tilt_scale)
+        slope = float(np.clip(slope, -abs(args.tilt_max), abs(args.tilt_max)))
         y_base = y_ratio * TYPICAL_CHAR_H
 
         avg_w = 0.5
@@ -369,8 +390,19 @@ def main():
                         text, ddpm, mydict, style_features, device, real_lens
                     )
                     indent_chars = (x['x_min'] - min_x) / max(avg_char_w_px, 1.0)
-                    indent = indent_chars * avg_w
-                    y_step = max(float(np.random.normal(y_base, y_std * TYPICAL_CHAR_H)), 0.6)
+                    indent_base = indent_chars * avg_w
+                    indent = max(0.0, indent_base + float(np.random.uniform(
+                        -args.indent_jitter, args.indent_jitter
+                    )))
+                    if args.y_jitter_ratio <= 0:
+                        y_step = y_base
+                    else:
+                        sigma = min(y_std * TYPICAL_CHAR_H, y_base * args.y_jitter_ratio)
+                        y_step = float(np.random.normal(y_base, sigma))
+                        lo = max(0.0, y_base * (1.0 - args.y_jitter_ratio))
+                        hi = y_base * (1.0 + args.y_jitter_ratio)
+                        y_step = float(np.clip(y_step, lo, hi))
+                    y_step = max(y_step, 0.6)
                     line_start = len(full) - 1
                     line = np.array([[0.0, 0.0, -1.0]], dtype=np.float32)
                     char_points = []
@@ -402,6 +434,8 @@ def main():
                         'prefix_len': 0 if prefix is None else int(len(prefix)),
                         'prefix_chars': ref_chars,
                         'indent': float(indent),
+                        'indent_base': float(indent_base),
+                        'tilt_slope': float(slope) if prefix is None else 0.0,
                         'y_offset': float(y_offset),
                         'y_step': float(y_step),
                         'point_start': int(line_start),
@@ -419,6 +453,12 @@ def main():
                     'source_page': page_path,
                     'ref_all_datas_page': ref_page_idx,
                     'prefix_len_arg': args.prefix_len,
+                    'tilt_mode': args.tilt_mode,
+                    'tilt_scale': args.tilt_scale,
+                    'tilt_value': args.tilt_value,
+                    'tilt_max': args.tilt_max,
+                    'indent_jitter': args.indent_jitter,
+                    'y_jitter_ratio': args.y_jitter_ratio,
                     'lines': line_meta,
                     'elapsed_sec': round(time.time() - t0, 2),
                 }
@@ -439,6 +479,12 @@ def main():
         'author_ids': cont_ids,
         'output_dir': str(out_root),
         'prefix_len': args.prefix_len,
+        'tilt_mode': args.tilt_mode,
+        'tilt_scale': args.tilt_scale,
+        'tilt_value': args.tilt_value,
+        'tilt_max': args.tilt_max,
+        'indent_jitter': args.indent_jitter,
+        'y_jitter_ratio': args.y_jitter_ratio,
         'max_pages': args.max_pages,
         'max_lines': args.max_lines,
         'resume': bool(args.resume),

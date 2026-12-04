@@ -420,6 +420,7 @@ python scripts/inference/infer_writer_pages.py \
 - 输出 `page.npy`、`page.png`、`page.json`，并写 `batch_status.json`；
 - 已完成且可解析的页自动跳过，支持中断恢复；
 - 无官方参考页时默认阻断，详见「10 已知限制」；
+- 无参考倾斜、缩进扰动、行距扰动参数见「7 页级实现方式」；
 - 具体页面解析、参考匹配、布局与字形生成、页级组装流程见「7 页级实现方式」。
 
 ### 6.6 WPTT 写出
@@ -446,9 +447,30 @@ python scripts/inference/write_wptt.py \
 3. **行级参考**：为每行准备 `prefix_boxes` 与 `prefix_chars`。前 P 个时间步使用参考行字符类别，生成段切换为目标行字符类别；P 由 `--prefix_len` 控制，支持 `0`、整数和 `all`。
 4. **布局预测**：`BoxLstm` 输出每字的 `[h, w, center, delta]`，再转换为 `[ymax, ymin, xmax, xmin]`。有 prefix 时，前 P 个框使用参考值，后续框由 LSTM 生成。
 5. **单字生成**：按目标字符逐字调用 DDPM，使用作者单字 npy 中该字的真实长度和风格特征；每个字生成后强制末点 `state=-1`，避免相邻字连线。
-6. **页级组装**：按 WPTT 行首 `x_min` 计算缩进，按 `page_stats.npy` 的统计值生成行距；有参考前缀时不额外施加倾斜，无前缀时才使用页面倾斜参数。逐行拼接为整页绝对坐标轨迹。
+6. **页级组装**：
+   - 缩进：按 WPTT 行首 `x_min` 计算基础缩进，再叠加 `--indent_jitter` 控制的有界均匀扰动，结果不小于 0；
+   - 行距：以 `page_stats.npy` 的均值和标准差为基准，施加 `--y_jitter_ratio` 控制的相对扰动，并裁剪到基准值的上下界；
+   - 倾斜：有参考前缀时强制不倾斜；无参考时由 `--tilt_mode` 决定：`none` 不倾斜，`page_stats` 使用页面统计斜率，`fixed` 使用 `--tilt_value`；`--tilt_scale` 控制统计斜率缩放，`--tilt_max` 限制斜率绝对值。
 7. **结果保存**：输出 `page.npy`、`page.png`、`page.json`。`page.json` 记录每行文本、缩进、行距、`point_start/point_end`、字符框和字符点区间，供后续导出 `page_bundle.json` 与 `.wptt`。
 8. **批量控制**：按 `author_split.yaml` 的实际可用页遍历；已完成且可解析的页跳过；`batch_status.json` 记录 `done/skipped/failed/blocked_no_reference`。
+
+组装参数示例：
+
+```powershell
+python scripts/inference/infer_writer_pages.py `
+  --author_ids 10 --prefix_len 0 `
+  --tilt_mode page_stats --tilt_scale 1.0 --tilt_max 0.08 `
+  --indent_jitter 0.02 --y_jitter_ratio 0.08
+```
+
+默认值：
+
+- `--tilt_mode page_stats`：无参考时使用页面统计斜率；有参考时仍不倾斜；
+- `--tilt_scale 1.0`：`page_stats` 模式的统计斜率缩放；
+- `--tilt_value 0.0`：`fixed` 模式使用的倾斜斜率；
+- `--tilt_max 0.08`：无参考斜率绝对值上限；
+- `--indent_jitter 0.02`：缩进最大绝对扰动；
+- `--y_jitter_ratio 0.08`：行距最大相对扰动，设为 `0` 可关闭行距扰动。
 
 ## 8. 布局指标评测
 
