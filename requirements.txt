@@ -6,6 +6,8 @@
 numpy>=1.23
 pandas>=1.5
 scipy>=1.9
+opencv-python>=4.8
+Pillow>=9.0
 
 # ---- 可视化 ----
 matplotlib>=3.6

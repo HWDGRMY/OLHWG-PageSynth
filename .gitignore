@@ -69,6 +69,10 @@ data/metadata.csv
 # 预处理后的 .npy（大文件，README 里写下载方式即可）
 data/processed/*.npy
 data/processed/*.pkl
+# 历史数据/风格缓存备份
+data/processed/backups/
+# 本地数据选择清单（含本机绝对路径）
+data/processed/datas_choices.json
 
 # 风格特征缓存（739 个 .pt 文件，每个 ~1 MB，共几百 MB）
 data/processed/style_features/

@@ -1,6 +1,6 @@
 # OLHWG-PageSynth
 
-## 项目简介
+## 1. 项目简介
 
 本项目是 ICLR 2025 论文 **《Decoupling Layout from Glyph in Online Chinese Handwriting Generation》** 的复现与工程化实现，基于 **CASIA-OLHWDB 在线手写数据集（1020 位书写者）**。
 
@@ -11,51 +11,42 @@
 
 本项目完成了：
 
-1. **布局/单字复现**：完成单字生成、行布局生成与整页拼装流程；论文评测用的文本行识别器未公开，因此 AR/CR 无法复现（生成器代码与权重完整）。
-2. **数据重建**：从 `.pot` 原始文件重建 1020 位作者的单字数据，并生成连续索引与原编号的映射。
+1. **布局/单字复现**：完成单字生成、官方行级生成和页级拼装；论文评测用的文本行识别器未公开，因此 AR/CR 无法复现。
+2. **数据**：`datas_full.npy` 的 1020 位作者 key 完整，提供 set1/set2/set3 三种选择；当前使用 set3（206 官方 + 814 重建）。具体内容见「4.1 `datas_full.npy` 的三种选择」。
 3. **页面级风格**：从 `.wptt` 提取行距、行首缩进、行倾斜等页面级排版统计。
-4. **批处理推理**：支持行内批处理、按作者并行、SQLite 任务状态和原子结果提交。
+4. **批量**：支持页级批量生成，按实际可用页处理，支持断点恢复与 `batch_status.json`。
 
-## 数据集
-
-使用 CASIA-OLHWDB 的两个子集，二者由同一批 1020 位书写者产生：
-
-| 用途 | 数据集 | 原始格式 | 本项目使用 |
-|---|---|---|---|
-| 单字风格 | CASIA-OLHWDB 1.0–1.2 | `.pot` | `datas_full.npy` |
-| 页面级排版 | CASIA-OLHWDB 2.0–2.2 | `.wptt` | `page_stats.npy` |
-| 行布局 | CASIA-OLHWDB 2.0–2.2 | `.npy` | `all_datas.npy` |
-
-数据重建说明：HuggingFace 上的预处理版本 `datas.npy` 中，DB1.2 的 300 位作者数据不完整（每人约 260 字）。本项目使用官方 `.pot` 文件重建，1020 位作者每人 2460–4036 字。
-
-数据集版权归中国科学院自动化研究所（NLPR）所有，请仅用于学术研究。
-
-## 项目结构
+## 2. 项目结构
 
 ```text
 OLHWG-PageSynth/
 ├── configs/
 │   ├── default.yaml                # 模型、数据与输出路径配置
-│   ├── author_split.yaml           # 作者训练/测试页划分
-│   └── author_split.yaml.bak       # 作者划分备份
+│   └── author_split.yaml           # 作者训练/测试页划分（派生配置）
 ├── data/
-│   ├── metadata.csv                # 原始数据元信息
+│   ├── metadata.csv                # 本地元数据，不提交
 │   ├── raw/                        # 原始 .pot/.wptt 目录
 │   │   └── .gitkeep                # 保留空目录
 │   └── processed/
 │       ├── .gitkeep                # 保留空目录
-│       ├── datas.npy               # 原始单字数据（兼容旧流程）
-│       ├── datas_full.npy          # 重建的 1020 位作者单字数据
+│       ├── datas.npy               # 官方单字数据（1020 位作者）
+│       ├── datas_full.npy          # 当前选源单字数据（206 官方 + 814 重建）
+│       ├── datas_set1/2/3*.npy     # 本地生成的数据组合，不上传
+│       ├── datas_rebuilt_300.npy   # 本地重建子集，不上传
 │       ├── test_datas.npy          # 单字测试集
 │       ├── writer_id_map.json      # 连续索引与原编号映射
-│       ├── all_datas.npy           # 行级数据集
+│       ├── all_datas.npy           # 行级数据集（1219 页，不是全量）
+│       ├── writer_completeness.csv # 作者完整度与选源记录
+│       ├── writer_sources_3sets.csv
+│       ├── data_audit.md
 │       ├── dictionary.npy          # 行字典（3057 类）
 │       ├── mydict.npy              # 单字字典（4055 类）
 │       ├── char_boxes.npy          # 字符边界框先验
 │       ├── char_lengths.npy        # 字符平均长度
 │       ├── page_stats.npy          # 页面级排版统计
+│       ├── backups/                # 历史数据/风格缓存备份（不参与运行）
 │       └── style_features/
-│           └── *.pt                # 1020 位作者风格特征缓存
+│           └── *.pt                # 当前选源对应的风格特征缓存
 ├── checkpoints/
 │   ├── pretrained/
 │   │   ├── .gitkeep                # 保留空目录
@@ -80,10 +71,9 @@ OLHWG-PageSynth/
 │   ├── pipeline/
 │   │   ├── __init__.py             # 流水线包初始化
 │   │   ├── box_layout.py           # 条件/无条件布局
-│   │   ├── task_store.py           # SQLite 批量任务状态
-│   │   ├── page_generator.py       # 整页拼装
-│   │   ├── line_assembler.py       # 单行拼装
-│   │   ├── batch_worker.py         # 旧串行批处理
+│   │   ├── task_store.py           # 旧任务状态库（未使用）
+│   │   ├── page_generator.py       # 旧整页库（未使用）
+│   │   ├── line_assembler.py       # 单行/单字轨迹拼装
 │   │   └── style_extractor.py      # 风格特征提取
 │   ├── evaluation/
 │   │   ├── __init__.py             # 评测包初始化
@@ -98,6 +88,8 @@ OLHWG-PageSynth/
 ├── scripts/
 │   ├── data/
 │   │   ├── rebuild_datas.py        # 从 .pot 重建单字数据
+│   │   ├── make_data_sets.py       # 生成 set1/set2/set3
+│   │   ├── select_data_choice.py   # 切换 set1/set2/set3
 │   │   ├── build_char_boxes.py     # 统计字符框先验
 │   │   ├── build_char_lengths.py   # 统计字符平均长度
 │   │   ├── build_page_stats.py     # 提取页面排版统计
@@ -105,25 +97,30 @@ OLHWG-PageSynth/
 │   ├── train/
 │   │   └── train_layout.py         # 训练行布局 LSTM
 │   ├── inference/
-│   │   ├── infer_single_line.py    # 单行生成
-│   │   ├── infer_single_page.py    # 单页生成
-│   │   └── run_batch.py            # 并行批处理
+│   │   ├── infer_char_spec.py      # 单字入口（读作者 npy）
+│   │   ├── infer_line_official.py  # 官方行级（all_datas）
+│   │   ├── infer_line_spec.py      # 自定义文本行级
+│   │   ├── infer_writer_pages.py   # 页级逐行生成/批量
+│   │   ├── export_page_bundle.py   # 页级中间格式导出
+│   │   └── write_wptt.py           # 生成 .wptt
+│   ├── powershell/
+│   │   ├── infer-single-page.ps1
+│   │   ├── infer-single-line-official.ps1
+│   │   └── infer-batch-pages.ps1
 │   └── evaluation/
+│       ├── evaluate_spec_page.py   # 页级结构验收
 │       ├── evaluate_layout.py      # 布局指标评测
 │       └── compare_single_char.py  # 官方式单字对比
 ├── outputs/
-│   ├── pages/
-│   │   └── .gitkeep                # 保留空目录
-│   └── fake_pages/
-│       ├── .gitkeep                # 保留空目录
-│       └── .tasks.sqlite           # 批量任务状态（运行时生成）
+│   ├── eval_layout_retest.json     # 当前布局指标结果
+│   └── experiments/_spec_test/     # 小样本验收图/结果（不提交）
 ├── requirements.txt                # Python 依赖
 ├── .gitignore                      # Git 忽略规则
 ├── LICENSE                         # MIT 许可证
 └── README.md                       # 项目说明
 ```
 
-## 环境配置
+## 3. 环境配置
 
 ```bash
 pip install -r requirements.txt
@@ -135,9 +132,135 @@ PyTorch 可按本机 CUDA 版本安装：
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 ```
 
-## 数据准备
+## 4. 数据集
 
-从 CASIA 官网下载 `.pot` / `.wptt` 文件，放入 `data/raw/`：
+使用 CASIA-OLHWDB 的两个子集，二者由同一批 1020 位书写者产生：
+
+| 用途 | 数据集 | 原始格式 | 本项目使用 |
+|---|---|---|---|
+| 单字风格 | CASIA-OLHWDB 1.0–1.2 | `.pot` | `datas_full.npy` |
+| 页面级排版 | CASIA-OLHWDB 2.0–2.2 | `.wptt` | `page_stats.npy` |
+| 行布局 | CASIA-OLHWDB 2.0–2.2 | `.npy` | `all_datas.npy` |
+
+下载地址、目录放置方式和预处理命令统一放在「5 数据准备」。
+
+### 4.1 `datas_full.npy` 的三种选择
+
+HuggingFace 官方发布的 `datas.npy` 包含 1020 位作者，但其中 300 位仅有 194–269 字；这是官方发布数据本身的不完整，不是本项目造成的。`.pot` 可以重建出更多字，但重建轨迹与官方 `datas.npy` 不完全一致，因此保留三种明确的数据组合。
+
+不一致的原因：
+
+1. `.pot` 的原始采样点密度与官方预处理后的 `datas.npy` 不同；同一字符在 `.pot` 中为 23 个点，而 `datas.npy` 中为 58 个点，说明官方还做了重采样或清洗。
+2. 官方仓库没有提供完整的数据预处理代码；README 也说明部分文件未保留，无法复现全部预处理参数。
+3. 本项目的 `.pot` 重建使用独立归一化流程，与官方预处理不能逐点对齐。
+
+| 选择 | 文件 | 组合 | 说明 |
+|---|---|---|---|
+| set1 | `datas_set1_official.npy` | 1020 官方 | 不补重建；300 位不完整作者仍是 194–269 字 |
+| set2 | `datas_set2_official_300rebuilt.npy` | 720 官方 + 300 重建 | 只补 300 位不完整作者 |
+| set3 | `datas_set3_official_814rebuilt.npy` | 206 官方 + 814 重建 | 继续把 514 位“重建字数 > 官方字数”的完整作者替换为重建 |
+
+`datas_full.npy` 是**本地运行副本**，不随仓库上传。用户在本地生成 set3 后，将它作为当前运行数据；`style_features/` 也按 set3 在本地重算。
+
+这三份 `.npy` **不在本仓库提供下载**。它们需要用户本地从官方数据生成：
+
+- 原始 CASIA 数据与 HuggingFace 预处理数据：见「5 数据准备」。
+
+本仓库不作为数据下载源；仓库只提供重建与选择脚本。
+
+### 4.2 三种选择的构造方式
+
+```text
+set1: 每个作者都用 datas.npy
+set2: 如果作者官方字数 < 1000，则用重建；否则用官方
+set3: 如果作者官方字数 < 1000 或 重建字数 > 官方字数，则用重建；否则用官方
+```
+
+逐作者来源、官方字数、重建字数、最终选择：
+
+- `data/processed/writer_completeness.csv`
+- `data/processed/writer_sources_3sets.csv`
+- `data/processed/datas_rebuilt_300.npy`：300 位不完整作者的重建子集
+
+### 4.3 从 `.pot` 重建
+
+重建入口：
+
+```powershell
+python scripts/data/rebuild_datas.py `
+  --output data/processed/datas_rebuilt_all.npy
+```
+
+它从 `data/raw/Pot1.0*/Pot1.1*/Pot1.2*` 生成全量重建结果，默认写入 `datas_rebuilt_all.npy`，不会覆盖当前 `datas_full.npy`。  
+如输出文件已存在，脚本默认拒绝覆盖；确需覆盖时显式添加 `--overwrite`。
+
+随后按 set1/set2/set3 规则生成所需数据组合；`--sets` 可只生成其中一部分：
+
+```powershell
+# 生成全部三套
+python scripts/data/make_data_sets.py `
+  --rebuilt data/processed/datas_rebuilt_all.npy `
+  --sets set1 set2 set3
+
+# 只生成 set2
+python scripts/data/make_data_sets.py `
+  --rebuilt data/processed/datas_rebuilt_all.npy `
+  --sets set2
+```
+
+当前 `.pot` 重建流程与官方 `datas.npy` 不一致，原因是 `.pot` 原始点密度不同、官方完整预处理代码未公开、本项目采用独立归一化；因此重建结果**不能视为官方数据**，这正是需要三种选择、而不是直接覆盖官方数据的原因。
+
+重建后必须重算风格缓存：
+
+```powershell
+python scripts/data/prepare_data.py --num_samples 1
+```
+
+本地生成的数据文件：
+
+```text
+data/processed/datas_set1_official.npy
+data/processed/datas_set2_official_300rebuilt.npy
+data/processed/datas_set3_official_814rebuilt.npy
+```
+
+逐作者来源记录：
+
+```text
+data/processed/writer_sources_3sets.csv
+data/processed/writer_completeness.csv
+```
+
+### 4.4 切换方式
+
+```powershell
+# 例：切到 set2；先 dry-run 确认
+python scripts/data/select_data_choice.py --choice set2 --dry-run
+
+# 实际切换，并清空旧风格缓存（之后重算）
+python scripts/data/select_data_choice.py --choice set2 --rebuild-style
+python scripts/data/prepare_data.py --num_samples 1
+```
+
+不应仅替换 `datas_full.npy` 而沿用旧 `style_features/`，否则风格缓存和单字数据不对应。
+
+`all_datas.npy` 当前只有 **1219 个文本页 / 63,653 行**，而 `author_split.yaml` 有 **5,092 页**；缺少官方行参考的页按“禁止生成”处理。单字完整度与三套数据记录见：
+
+- `data/processed/writer_completeness.csv`
+- `data/processed/writer_sources_3sets.csv`
+- `data/processed/data_audit.md`
+
+数据集版权归中国科学院自动化研究所（NLPR）所有，请仅用于学术研究。
+
+## 5. 数据准备
+
+### 5.1 CASIA 原始数据
+
+官方数据库入口：
+
+<http://www.nlpr.ia.ac.cn/databases/handwriting/Home.html>
+
+数据仅用于学术研究，需按官网申请流程获取。下载后按以下目录放置原始 `.pot` / `.wptt`：
 
 ```text
 data/raw/
@@ -149,241 +272,310 @@ data/raw/
 └── WPTT2.2-Train/, WPTT2.2-Test/
 ```
 
-从 HuggingFace 下载预训练权重到 `checkpoints/pretrained/`：
+用途：
 
-```bash
-wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/unetddpm450000.pth
-wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/style_encoder450000.pth
-wget https://raw.githubusercontent.com/singularityrms/OLHWG/main/bonibox_gen/boxlstm3000.pth
-```
+- `.pot`：每位书写者的单字样本，用于构造 `datas.npy` / `datas_full.npy` 和单字风格参考；
+- `.wptt`：文本页文件，用于页面文本、换行、缩进、行距和页级生成；
+- 目录名是官方 DB1.0–1.2 / DB2.0–2.2 的划分，下载后保持原目录名，代码按这些路径读取。
 
-也可以直接打开数据集页面：
+### 5.2 HuggingFace 预处理数据与权重
+
+HuggingFace 数据集页面：
 
 <https://huggingface.co/datasets/Immortalman12/OLHWD/tree/main>
 
-从 HuggingFace 下载辅助 `.npy` 到 `data/processed/`：
+获取方式可任选其一：从该页面手动下载并放入指定目录，或运行下文的下载命令。
+
+推理需要以下三个预训练权重：
+
+- `unetddpm450000.pth`：DDPM 去噪网络，生成单字轨迹；
+- `style_encoder450000.pth`：多尺度风格编码器，从参考单字提取风格特征；
+- `boxlstm3000.pth`：行布局 LSTM，预测字符边界框。
+
+执行以下命令创建目录并下载：
 
 ```bash
-wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/all_datas.npy
-wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/dictionary.npy
-wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/mydict.npy
-wget https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/test_datas.npy
+mkdir -p checkpoints/pretrained
+wget -P checkpoints/pretrained \
+  https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/unetddpm450000.pth
+wget -P checkpoints/pretrained \
+  https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/style_encoder450000.pth
+wget -P checkpoints/pretrained \
+  https://raw.githubusercontent.com/singularityrms/OLHWG/main/bonibox_gen/boxlstm3000.pth
 ```
 
-执行数据预处理：
+辅助 `.npy` 文件用于单字、行级布局和评测：
+
+- `datas.npy`：1020 位作者的官方单字数据；
+- `all_datas.npy`：行级页面数据，提供文本、真实框和行轨迹；
+- `dictionary.npy`：行级字符字典，供 `BoxLstm` 查询字符先验；
+- `mydict.npy`：单字字典，供 DDPM 字符标签和输出映射使用；
+- `test_datas.npy`：单字测试集，供单字评测使用。
+
+执行以下命令创建目录并下载：
 
 ```bash
-python scripts/data/rebuild_datas.py
+mkdir -p data/processed
+wget -P data/processed \
+  https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/datas.npy
+wget -P data/processed \
+  https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/all_datas.npy
+wget -P data/processed \
+  https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/dictionary.npy
+wget -P data/processed \
+  https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/mydict.npy
+wget -P data/processed \
+  https://huggingface.co/datasets/Immortalman12/OLHWD/resolve/main/test_datas.npy
+```
+
+命令说明：
+
+- `mkdir -p`：创建目标目录；目录已存在时不报错；
+- `wget -P`：将文件下载到指定目录；
+- 这两组命令只下载文件，不执行数据预处理。
+
+### 5.3 其他预处理
+
+数据下载完成后，需要构建以下行布局先验：
+
+- `build_char_boxes.py`：按字符类别统计行内边界框先验，供 `BoxLstm` 使用；
+- `build_char_lengths.py`：统计每个字的平均轨迹长度；
+- `build_page_stats.py`：从 `.wptt` 统计行距、缩进和倾斜等页面级参数。
+
+执行：
+
+```bash
 python scripts/data/build_char_boxes.py
 python scripts/data/build_char_lengths.py
 python scripts/data/build_page_stats.py
-python scripts/data/prepare_data.py --config configs/default.yaml
 ```
 
-## 单页生成
+`datas_full.npy` 的生成见「4.3 从 `.pot` 重建」，选择与切换见「4.4 切换方式」。
+
+## 6. 规格化生成入口
+
+### 6.1 单字
 
 ```bash
-python scripts/inference/infer_single_page.py \
-    --config configs/default.yaml \
-    --author_id 0
+python scripts/inference/infer_char_spec.py \
+  --char 美 --author_id 10 --seed 7
 ```
 
-也可手动指定文本：
+- 直接从作者单字 npy（`datas_full.npy`）取 15 个真实单字构造风格参考，等价官方 `get_style_batch_10`；
+- 目标字长度取该字真实样本长度；
+- 输出 `char.npy`、`char.png`、`meta.json`。
+
+### 6.2 行级（官方）
+
+```powershell
+.\scripts\powershell\infer-single-line-official.ps1 `
+  -WriterIndex 138 -Line 11 -PrefixLen 0
+```
+
+- 目标行、真实框、行风格全部来自 `all_datas.npy`；
+- 对应官方 `generate_line.py` 的 `get_line/get_style_ref`；
+- `-PrefixLen` 支持 `0/10/all`；
+- 输出 `line.npy + line.png + meta.json`。
+
+### 6.3 行级（自定义文本，非官方）
 
 ```bash
-python scripts/inference/infer_single_page.py \
-    --config configs/default.yaml \
-    --author_id 0 \
-    --text "床前明月光\n疑是地上霜\n举头望明月\n低头思故乡"
+python scripts/inference/infer_line_spec.py \
+  --text 美国国家 --author_id 10 --prefix_len 0
 ```
 
-输出：
+- `--prefix_npz`：直接提供 `boxes`（`[h,w,center,delta]`）和 `chars`；
+- 或 `--reference_page/--reference_line` 从 `all_datas` 参考行取前缀；
+- `--prefix_len` 支持 `0`、整数、`all`；
+- 输出 `line.npy`、`line.png`、`meta.json`（含前缀字符和框）。
 
-```text
-outputs/pages/author_0000/generated_page.png
-outputs/pages/author_0000/generated_page.npy
+### 6.4 页级单页
+
+```powershell
+.\scripts\powershell\infer-single-page.ps1 `
+  -Wptt "data/raw/WPTT2.0-Train/011-P18.wptt" `
+  -AuthorId 10 `
+  -PrefixLen 0 `
+  -MaxLines 0 `
+  -OutDir "outputs/single_page"
 ```
 
-## 单行生成
+- `-Wptt`：指定单个 `.wptt` 页面；
+- `-AuthorId`：连续索引，必须与 WPTT 文件名的原编号一致；
+- `-PrefixLen`：`0`、整数或 `all`；
+- `-MaxLines 0`：生成整页全部行；设为 `1` 可只生成首行；
+- 输出目录：`OutDir/author_XXXX/page_00/`，包含 `page.npy`、`page.png`、`page.json`；
+- 具体生成流程见「7 页级实现方式」。
+
+### 6.5 页级批量
 
 ```bash
-python scripts/inference/infer_single_line.py \
-    --author_id 70 \
-    --text "孙子曰兵者国之大事"
+python scripts/inference/infer_writer_pages.py \
+  --author_ids 10 --max_pages 5 --prefix_len 0
 ```
 
-单行生成同样使用 `BoxLstm` 布局；提供参考行时可使用条件布局：
+- `--author_ids`：按连续索引生成；页列表来自 `configs/author_split.yaml` 的实际可用页；
+- `--max_pages`：每位作者最多生成页数；
+- `--prefix_len`：`0`、整数或 `all`；
+- 输出 `page.npy`、`page.png`、`page.json`，并写 `batch_status.json`；
+- 已完成且可解析的页自动跳过，支持中断恢复；
+- 无官方参考页时默认阻断，详见「10 已知限制」；
+- 具体页面解析、参考匹配、布局与字形生成、页级组装流程见「7 页级实现方式」。
+
+### 6.6 WPTT 写出
 
 ```bash
-python scripts/inference/infer_single_line.py \
-    --author_id 70 \
-    --text "孙子曰兵者国之大事" \
-    --reference_index 70 \
-    --reference_line 0
+python scripts/inference/export_page_bundle.py \
+  --page_dir outputs/single_page/author_0010/page_00
+
+python scripts/inference/write_wptt.py \
+  --page_dir outputs/single_page/author_0010/page_00 \
+  --out outputs/single_page/author_0010/page_00/generated.wptt
 ```
 
-## 条件布局（In-Context）
+- 写出器按 `load_wptt` 的文件顺序生成二进制 `.wptt`；
+- 已验证 author 10 整页可被 `load_wptt` 读回：1226 条笔画、9 行；
+- 发布版 WPTT 格式本身没有字符级 `stroke_indices`，字符级信息保留在 `page_bundle.json`；生成 WPTT 只有行级 `stroke_indices` 和字符标签。
 
-默认使用无 prefix 布局，效果接近论文的 Unconditional。提供参考作者后，前 10 个字符使用参考行的真实框作为 prefix：
+## 7. 页级实现方式
+
+页级入口由 `infer_writer_pages.py` 实现，单页入口与其共用同一套生成逻辑。流程如下：
+
+1. **页面解析**：读取目标 `.wptt` 的行记录，取得每行文本、字符数和行内笔画索引；保持原始换行结构。
+2. **参考页定位**：按整页行文本在 `all_datas.npy` 中匹配对应官方页面。匹配成功时读取该页的真实行框和字符序列；匹配失败时按页级阻断策略停止该页生成。
+3. **行级参考**：为每行准备 `prefix_boxes` 与 `prefix_chars`。前 P 个时间步使用参考行字符类别，生成段切换为目标行字符类别；P 由 `--prefix_len` 控制，支持 `0`、整数和 `all`。
+4. **布局预测**：`BoxLstm` 输出每字的 `[h, w, center, delta]`，再转换为 `[ymax, ymin, xmax, xmin]`。有 prefix 时，前 P 个框使用参考值，后续框由 LSTM 生成。
+5. **单字生成**：按目标字符逐字调用 DDPM，使用作者单字 npy 中该字的真实长度和风格特征；每个字生成后强制末点 `state=-1`，避免相邻字连线。
+6. **页级组装**：按 WPTT 行首 `x_min` 计算缩进，按 `page_stats.npy` 的统计值生成行距；有参考前缀时不额外施加倾斜，无前缀时才使用页面倾斜参数。逐行拼接为整页绝对坐标轨迹。
+7. **结果保存**：输出 `page.npy`、`page.png`、`page.json`。`page.json` 记录每行文本、缩进、行距、`point_start/point_end`、字符框和字符点区间，供后续导出 `page_bundle.json` 与 `.wptt`。
+8. **批量控制**：按 `author_split.yaml` 的实际可用页遍历；已完成且可解析的页跳过；`batch_status.json` 记录 `done/skipped/failed/blocked_no_reference`。
+
+## 8. 布局指标评测
 
 ```bash
-python scripts/inference/infer_single_page.py \
-    --config configs/default.yaml \
-    --author_id 70 \
-    --reference_index 70 \
-    --reference_line 0
+python scripts/evaluation/evaluate_layout.py     --config configs/default.yaml     --n_writers 200 --lines_per_writer 3 --prefix_len 10     --output outputs/eval_layout_retest.json
 ```
 
-说明：
+当前实测：
 
-- `--reference_index` 是 `data/processed/all_datas.npy` 中的作者索引，不是连续索引 0–1019；应选择同一作者的参考行。
-- `--reference_line` 是该作者的行号，默认 0。
-- 不传 `--reference_index` 时使用无 prefix 布局。
-- 布局实现位于 `src/pipeline/box_layout.py`，采用官方 `conditional_generate_boxes` 的 prefix 构造方式。
+- 代理测试集：`all_datas` 最后 200 页，每页 3 行；
+- 有效行数：**516**；
+- 结果文件：`outputs/eval_layout_retest.json`；
+- 指标：∇1–∇8。
 
-## 批量生成
-
-```bash
-# 验证 2 位作者
-python scripts/inference/run_batch.py \
-    --n_workers 1 \
-    --author_ids 0,1
-
-# 全量 1020 位作者
-python scripts/inference/run_batch.py --n_workers 2
-```
-
-主要参数：
-
-- `--n_workers`：并行进程数；GPU 已饱和时增加无效，建议 1–2。
-- `--author_ids`：逗号分隔的连续索引；不填则处理全部 1020 位。
-- `--no_reference`：禁用参考行 prefix，回退无 prefix 布局。
-- `--max_lines`：每位作者最多生成的行数；0 表示全部。
-- `--resume`：默认 `True`，仅跳过可解析的完整结果；`False` 时强制重新生成。
-
-批量任务使用 `outputs/fake_pages/.tasks.sqlite` 保存状态，并通过输出目录锁避免重复调度。结果先写临时文件，校验后原子替换为：
-
-```text
-outputs/fake_pages/author_XXXX.npy
-outputs/fake_pages/author_XXXX.json
-```
-
-参考行会从 `all_datas.npy` 中按测试页行文本自动匹配；匹配不到时该作者回退无 prefix 布局。
-
-## 布局指标评测
-
-```bash
-# 默认最后 200 位作者，作为代理测试集
-python scripts/evaluation/evaluate_layout.py --config configs/default.yaml
-
-# 快速验证
-python scripts/evaluation/evaluate_layout.py \
-    --n_writers 50 \
-    --lines_per_writer 2 \
-    --output eval_layout.json
-```
-
-输出包括：
-
-- `unconditional.mean/std/median`：无 prefix 布局的 ∇1–∇8；
-- `conditional_prefix.mean/std/median`：前 10 个真实框作 prefix 后的 ∇1–∇8；
-- `paper_table3`：论文 Table 3 的参考值。
-
-当前代理测试结果：
-
-| 指标 | 无 prefix | 10 字 prefix | 论文 In-Context |
+| 指标 | 无 prefix | 同线 10 字 prefix（teacher forcing 诊断） | 论文 In-Context（参考） |
 |---|---:|---:|---:|
-| ∇1 | 0.044 | 0.043 | 0.046 |
-| ∇2 | 0.125 | 0.085 | 0.122 |
-| ∇3 | 0.058 | 0.056 | 0.062 |
-| ∇4 | 0.060 | 0.057 | 0.058 |
-| ∇5 | 0.131 | 0.093 | 0.129 |
-| ∇6 | 0.134 | 0.097 | 0.129 |
-| ∇7 | 0.381 | 0.378 | 0.364 |
-| ∇8 | 0.403 | 0.391 | 0.419 |
+| ∇1 | 0.0442 | 0.0430 | 0.046 |
+| ∇2 | 0.1247 | 0.0846 | 0.122 |
+| ∇3 | 0.0576 | 0.0560 | 0.062 |
+| ∇4 | 0.0599 | 0.0569 | 0.058 |
+| ∇5 | 0.1309 | 0.0926 | 0.129 |
+| ∇6 | 0.1336 | 0.0970 | 0.129 |
+| ∇7 | 0.3813 | 0.3780 | 0.364 |
+| ∇8 | 0.4031 | 0.3910 | 0.419 |
 
-8 项指标中有 7 项达到或优于论文 In-Context；∇7 相差 0.014。该结果来自代理测试集，不能据此宣称整体超过论文。
+解释：
 
-页面生成连通性测试：
+- `unconditional`：整行由 `BoxLstm` 预测；
+- `conditional_prefix`：同一测试行的前 10 个真实框作为 prefix，只评估后段；
+- 这是**同线 teacher forcing 诊断**，不是按作者/参考页匹配的论文 In-Context；
+- 因此 `conditional_prefix` 的数值不能作为论文 In-Context 结果；
+- AR/CR 无法计算：官方文本行识别器未发布。
 
-```bash
-python scripts/inference/infer_single_page.py \
-    --author_id 70 \
-    --text "孙子曰兵者国之大事死生之地" \
-    --reference_index 70 \
-    --output_dir _smoke_page
-```
+代理划分和论文 Table 3 的差异：
 
-两条路径均可生成 `generated_page.png` 与 `generated_page.npy`；带 prefix 路径约 28.6 秒，无 prefix 路径约 29.6 秒。生成视觉质量由 DDPM 权重决定，布局模块仅负责框位置与行拼装。
+- `all_datas` 没有官方行级 train/test 划分；
+- 当前取最后 200 页作为代理测试集，不是论文的 200 位作者；
+- 该结果只用于检查布局模型是否正常，不作为论文指标的严格复现。
 
-## 踩坑记录
+## 9. 实现记录
 
-### 坑 1：`char_len` 使用全局中位数导致复杂字崩坏
+### 9.1 `char_len` 使用全局中位数导致复杂字结构错误
 
-- **现象**：简单字清晰，复杂字崩成乱线。
+- **现象**：简单字清晰，复杂字轨迹异常。
 - **原因**：训练时每个字 label 长度是该字的真实长度（14–104 步），推理时统一使用全局中位数 57 步。
 - **处理**：从 `datas_full.npy` 查询每个字的真实长度。
 
-### 坑 2：`num_samples=3` 模糊风格特征
+### 9.2 `num_samples=3` 模糊风格特征
 
 - **现象**：缓存 `.pt` 后生成质量低于现场提取。
 - **原因**：官方 `get_style_batch_10` 仅采样 1 次，多次平均会模糊风格特征。
 - **处理**：改为 `num_samples=1`。
 
-### 坑 3：`L` 动态化导致位置编码异常
+### 9.3 `L` 动态化导致位置编码异常
 
-- **现象**：将 `L` 从 120 改小到 72 或 104 后整页崩溃。
+- **现象**：将 `L` 从 120 改小到 72 或 104 后整页生成失败。
 - **原因**：模型训练时的时间步长在 100–120 附近，动态改小后位置编码落在分布外。
 - **处理**：`L` 固定为 120。
 
-### 坑 4：原始 `datas.npy` 中 300 位作者数据不完整
+### 9.4 原始 `datas.npy` 中 300 位作者数据不完整
 
 - **现象**：`datas.npy` 有 1020 个 slot，其中 300 个只有约 260 字。
-- **原因**：HuggingFace 预处理版本中 DB1.2 的 300 位作者数据被截断。
+- **原因**：HuggingFace 官方发布版本中 DB1.2 的 300 位作者数据不完整；这是发布数据本身的问题，不是本项目造成的。
 - **处理**：从 `.pot` 重建完整的 `datas_full.npy`，并生成 `writer_id_map.json`。
 
-### 坑 5：逐字推理 GPU 虚忙
+### 9.5 逐字推理 GPU 利用率异常
 
 - **现象**：GPU 利用率 90% 以上，但功耗仅约 50 W。
 - **原因**：每次推理 `bs=1`，GPU 时间被 kernel launch 占据，算力利用率低。
 - **处理**：改为一行内批处理（`bs = 该行字数`）。
 
-### 坑 6：U-Net 下采样长度必须对齐
+### 9.6 U-Net 下采样长度必须对齐
 
 - **现象**：`RuntimeError: The size of tensor a (26) must match the size of tensor b (25)`。
 - **原因**：1D U-Net 三层下采样（stride=2）要求输入长度是 8 的倍数。
 - **处理**：`L = 120`（8 × 15）。
 
-### 坑 7：行布局需要 In-Context 前缀
+### 9.7 同作者异文本前缀
 
-- **现象**：仅使用字符先验进行布局时，水平间距 ∇2/∇5/∇6 与论文 In-Context 存在差距。
-- **处理**：
-  - `src/pipeline/box_layout.py` 按官方 `conditional_generate_boxes()` 的方式构造 10 字 prefix；
-  - `infer_single_page.py` 提供 `--reference_index/--reference_line`；
-  - `run_batch.py` 从 `all_datas.npy` 自动匹配参考行，匹配不到时回退无 prefix。
+论文 Sec. 3.3 定义 prefix 为同一作者参考样本的真实 bounding boxes，默认长度 10。附录 A.4 / Table 5 进一步区分：
 
-### 坑 8：空标签导致真实框与预测框错位
+- **In-Context-gt**：目标行前 10 个真实框；
+- **In-Context-other**：同一作者另一条随机文本行的 10 个真实框；
+- 两者 ∇1–∇8 几乎一致，说明不要求前缀与目标同文本，只要求同一作者、布局风格一致。
+
+实现时必须对齐 prefix 框序列与 prefix 字符类别序列：前 P 个时间步使用参考行对应字符，生成段再切换回目标字符；不应将参考框直接用于目标字符类别。
+
+当前实现：
+
+- `boxes_from_lstm(..., prefix_boxes, prefix_text)` 支持参考字符序列；
+- 官方行级 `infer_line_official.py` 用目标行自身真实框；
+- 自定义行级 `infer_line_spec.py` 接收 `boxes + chars` 对齐前缀；
+- 页级 `infer_writer_pages.py` 从参考行同时取 `ref_boxes/ref_chars`；
+- 找不到官方参考时默认禁止生成；
+- 默认保持无 prefix。
+
+### 9.8 空标签导致真实框与预测框错位
 
 - **现象**：`all_datas` 的 `tag` 中存在空字符串。`text = ''.join(tag)` 会使文本变短，而真实框提取未同步过滤空标签，导致后续字符框整体错位；∇7/∇8 为相邻字比值，错位会进一步放大误差。
 - **处理**：
-  - `evaluate_layout.py` 与 `infer_single_page.py` 的参考行解析均跳过空标签；
+  - `evaluate_layout.py` 的参考行解析跳过空标签；
   - 校验 `len(real_boxes) == len(text)`，不满足则跳过该行；
   - 评测使用同一行成对比较，并输出 mean/median/std。
 
-### 坑 9：AR/CR 的识别器缺失
+### 9.9 AR/CR 的识别器缺失
 
 - **现象**：论文 AR=0.852、CR=0.857，本地无法计算。
 - **原因**：官方发布中缺少的是**评测用文本行识别器**，官方代码中仅有单字内容/风格分类器，`evaluate_line.py` 只生成测试行，官方 README 亦注明部分文件未提供。
 - **处理**：README 与 `evaluate_layout.py` 仅报告布局 ∇1–∇8；AR/CR 保留为不可复现项。
 
-## 已知限制
+## 10. 已知限制
 
-- **条件布局依赖参考行**：`--reference_index` 必须指向同一作者的 `all_datas` 行；未提供参考行时回退无 prefix 布局。
-- **`evaluate_layout.py` 仅评估布局 ∇1–∇8**：可同时输出无 prefix 与 10 字 prefix 两组结果；AR/CR 仍需文本行识别器。
-- **`evaluate_layout.py` 使用代理划分**：`all_datas.npy` 未提供官方行级 train/test 划分，默认取最后 200 位作者；不宜将其视为论文 200 位测试作者的严格复现。
-- **批量任务依赖 SQLite 状态**：`outputs/fake_pages/.tasks.sqlite` 记录任务状态；如需完全重建，删除该文件和对应输出后再运行。
+- **`all_datas.npy` 不是全量**：只有 1219 / 5092 页；无官方行参考的页默认禁止生成。
+- **发布版 WPTT 没有字符级笔画索引**：读完后剩余 0 字节，无法精确恢复 `duration` 和字符框。
+- **`datas_full.npy`**：官方数据不完整，当前使用 206 位官方数据 + 814 位重建数据。
+- **官方行级入口**：`infer_line_official.py` 用目标行自身真实框。
+- **页级入口的参考页阻断**：`infer_writer_pages.py` 默认要求目标页能在 `all_datas.npy` 中找到对应的官方页面记录。
+  - 判定方式：按整页行文本匹配 `all_datas` 页；无法匹配即视为没有官方参考页。
+  - 默认行为：跳过该页，不生成 `page.npy`；计入 `batch_status.json` 的 `blocked_no_reference`，并使进程返回非零退出码。
+  - 原因：`all_datas.npy` 只有 1219 / 5092 页，且发布版 `.wptt` 没有字符级笔画索引；缺少官方参考页时无法构造可靠的布局参考。
+  - 调试开关：仅 `--allow_no_reference` 会允许无参考回退；该开关不应作为正式批量配置。
+  - 适用范围：只影响页级入口；官方行级入口 `infer_line_official.py` 直接使用 `all_datas` 中指定行，不受此页匹配逻辑影响。
+- **`evaluate_layout.py` 的 prefix 是同线诊断**：它使用测试行自身前 10 个真实框，并非按作者或行匹配的参考 prefix；结果仅用于布局框诊断，不能作为论文 In-Context 或字迹质量的依据。
+- **AR/CR 不可复现**：官方文本行识别器未发布，`evaluate_layout.py` 仅报告 ∇1–∇8。
+- **评测使用代理划分**：`all_datas.npy` 未提供官方行级 train/test 划分，默认取最后 200 页；不宜视为论文 200 位测试作者的严格复现。
 
-## 参考文献
+## 11. 参考文献
 
 ```bibtex
 @inproceedings{ren2025decoupling,
@@ -395,13 +587,13 @@ python scripts/inference/infer_single_page.py \
 }
 ```
 
-## 致谢
+## 12. 致谢
 
 - **原论文**：Ren et al., ICLR 2025
 - **原代码**：[singularityrms/OLHWG](https://github.com/singularityrms/OLHWG)
 - **数据集**：中国科学院自动化研究所 CASIA-OLHWDB 手写数据库
-- **预处理数据**：[HuggingFace: Immortalman12/OLHWD](https://huggingface.co/datasets/Immortalman12/OLHWD)
+- **预处理数据**：HuggingFace Immortalman12/OLHWD（下载见「5.2 HuggingFace 预处理数据与权重」）
 
-## 许可证
+## 13. 许可证
 
 本项目采用 MIT 许可证。

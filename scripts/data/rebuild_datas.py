@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import json
+import argparse
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -33,7 +34,24 @@ POT_DIRS = [
 ]
 
 
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument('--output', default='data/processed/datas_rebuilt_all.npy',
+                   help='重建结果输出路径；默认不覆盖 datas_full.npy')
+    p.add_argument('--writer_map', default='data/processed/writer_id_map.rebuilt.json',
+                   help='重建结果对应的 writer_id_map JSON')
+    p.add_argument('--overwrite', action='store_true',
+                   help='允许覆盖已存在的输出文件')
+    return p.parse_args()
+
+
 def main():
+    args = parse_args()
+    out_path = Path(args.output)
+    map_path = Path(args.writer_map)
+    if not args.overwrite and (out_path.exists() or map_path.exists()):
+        raise SystemExit(f'输出已存在，拒绝覆盖：{out_path} / {map_path}；如确需覆盖请加 --overwrite')
+
     # ---------- 1. 按原编号收集 ----------
     datas_by_orig_id = {}
 
@@ -86,12 +104,13 @@ def main():
             print(f"  连续索引 {cont_idx}  <-  原编号 {cont_to_orig[cont_idx]}")
 
     # ---------- 4. 保存 ----------
-    save_path = Path('data/processed/datas_full.npy')
+    save_path = out_path
+    save_path.parent.mkdir(parents=True, exist_ok=True)
     np.save(save_path, np.array(datas_cont, dtype=object), allow_pickle=True)
     print(f"\nSaved: {save_path}")
 
     # 映射表（json 方便查看）
-    map_path = Path('data/processed/writer_id_map.json')
+    map_path.parent.mkdir(parents=True, exist_ok=True)
     with open(map_path, 'w', encoding='utf-8') as f:
         json.dump({
             'orig_to_cont': {str(k): v for k, v in orig_to_cont.items()},

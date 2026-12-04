@@ -108,7 +108,8 @@ def main():
                 continue
             pu = boxes_from_lstm(model, text, dictionary, char_boxes, device)
             pc = boxes_from_lstm(model, text, dictionary, char_boxes, device,
-                                 prefix_boxes=rb[:args.prefix_len])
+                                 prefix_boxes=rb[:args.prefix_len],
+                                 prefix_text=text[:args.prefix_len])
             # 无 prefix：全行；条件：前 10 框为真值，只评估后段
             du = diff_features(rb, pu)
             dc = diff_features(rb, pc, start=args.prefix_len - 1)

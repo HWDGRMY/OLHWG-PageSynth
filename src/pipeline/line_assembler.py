@@ -62,6 +62,9 @@ def put_char(traj: np.ndarray, bbox: List[float],
     y_range = max(traj[:, 1].max() - traj[:, 1].min(), 1e-6)
     traj[:, 0] = (traj[:, 0] - traj[:, 0].min()) / x_range * (xmax - xmin) + xmin
     traj[:, 1] = (traj[:, 1] - traj[:, 1].min()) / y_range * (ymax - ymin) + ymin
+    # 字符边界必须抬笔，否则下一个字起点会和本字末点连成一条线
+    if len(traj) > 0:
+        traj[-1, 2] = -1.0
     return traj
 
 
@@ -104,6 +107,8 @@ def _generate_char_traj(char: str, ddpm, mydict: List[str],
     char_traj = traj.permute(0, 2, 1)[0].cpu().numpy()[:char_active_len]
     char_traj[:, 2] = np.sign(char_traj[:, 2])
     char_traj[:, 0:2] = np.cumsum(char_traj[:, 0:2], axis=0)
+    if len(char_traj) > 0:
+        char_traj[-1, 2] = -1.0
     return char_traj
 
 

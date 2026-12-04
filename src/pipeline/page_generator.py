@@ -154,6 +154,8 @@ def generate_char_trajs(text: str, ddpm, mydict: List[str],
         char_traj = traj.permute(0, 2, 1)[0].cpu().numpy()[:char_active_len]
         char_traj[:, 2] = np.sign(char_traj[:, 2])
         char_traj[:, 0:2] = np.cumsum(char_traj[:, 0:2], axis=0)
+        if len(char_traj) > 0:
+            char_traj[-1, 2] = -1.0
         result.append(char_traj)
     return result
 

@@ -202,10 +202,23 @@ class DDPM(nn.Module):
         bs, length = len(tags), len(tags[0])
         x = torch.randn(bs, 3, length).to(device)
 
+        # 1000 步里这些量与 x 无关，只计算一次，避免每步重复构造。
+        tags_tensor = torch.from_numpy(np.array(tags)).to(device)
+        content_features = self.char_embeddings(tags_tensor).permute(0, 2, 1)
+        batch_positions = self.get_positions(durations, device)
+        all_time_emb = self.time_emb(torch.arange(self.hp.time_step, device=device))
+
         for i in range(self.hp.time_step):
             t = self.hp.time_step - 1 - i
             t_tensor = torch.tensor([t]).to(device)
-            inputs = self.get_contents_times(x, t=t_tensor, tags=tags, durations=durations)
+            dim_t = self.hp.time_emb_size
+            time_part = all_time_emb[t].view(1, dim_t, 1).expand(bs, dim_t, length)
+            inputs = torch.cat([
+                x,
+                batch_positions,
+                content_features,
+                time_part,
+            ], dim=1)
             predict_noise = self.pred_noise(inputs, style_features)
             x = self.remove_noise(x, t_tensor, predict_noise)
 
