@@ -115,3 +115,5 @@ real_*.png
 *.orig
 .cache/
 .pytest_cache/
+# 本地验收产物
+_spec_test/
