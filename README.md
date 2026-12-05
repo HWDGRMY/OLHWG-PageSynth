@@ -24,7 +24,7 @@ OLHWG-PageSynth/
 │   ├── default.yaml                        # 模型、数据与输出路径配置
 │   └── author_split.yaml                   # 作者训练/测试页划分（派生配置）
 ├── docs/
-│   └── data_missing.md             # 数据缺失原因与可恢复性
+│   └── data_missing.md                     # 数据缺失原因与可恢复性
 ├── data/
 │   ├── metadata.csv
 │   ├── raw/                                # 原始 .pot/.wptt 目录
