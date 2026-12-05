@@ -21,103 +21,101 @@
 ```text
 OLHWG-PageSynth/
 ├── configs/
-│   ├── default.yaml                # 模型、数据与输出路径配置
-│   └── author_split.yaml           # 作者训练/测试页划分（派生配置）
+│   ├── default.yaml                        # 模型、数据与输出路径配置
+│   └── author_split.yaml                   # 作者训练/测试页划分（派生配置）
+├── docs/
+│   └── data_missing.md             # 数据缺失原因与可恢复性
 ├── data/
-│   ├── metadata.csv                # 本地元数据，不提交
-│   ├── raw/                        # 原始 .pot/.wptt 目录
-│   │   └── .gitkeep                # 保留空目录
+│   ├── metadata.csv
+│   ├── raw/                                # 原始 .pot/.wptt 目录
 │   └── processed/
-│       ├── .gitkeep                # 保留空目录
-│       ├── datas.npy               # 官方单字数据（1020 位作者）
-│       ├── datas_full.npy          # 当前选源单字数据（206 官方 + 814 重建）
-│       ├── datas_set1/2/3*.npy     # 本地生成的数据组合，不上传
-│       ├── datas_rebuilt_300.npy   # 本地重建子集，不上传
-│       ├── test_datas.npy          # 单字测试集
-│       ├── writer_id_map.json      # 连续索引与原编号映射
-│       ├── all_datas.npy           # 行级数据集（1219 页，不是全量）
-│       ├── writer_completeness.csv # 作者完整度与选源记录
-│       ├── writer_sources_3sets.csv
-│       ├── data_audit.md
-│       ├── dictionary.npy          # 行字典（3057 类）
-│       ├── mydict.npy              # 单字字典（4055 类）
-│       ├── char_boxes.npy          # 字符边界框先验
-│       ├── char_lengths.npy        # 字符平均长度
-│       ├── page_stats.npy          # 页面级排版统计
-│       ├── backups/                # 历史数据/风格缓存备份（不参与运行）
+│       ├── datas.npy                       # 官方单字数据（1020 位作者）
+│       ├── datas_full.npy                  # 当前选源单字数据（206 官方 + 814 重建）
+│       ├── datas_set1/2/3*.npy             # 三种数据组合
+│       ├── datas_rebuilt_300.npy           # 300 位不完整作者重建子集
+│       ├── test_datas.npy                  # 单字测试集
+│       ├── writer_id_map.json              # 连续索引与原编号映射
+│       ├── all_datas.npy                   # 行级数据集（1219 页，不是全量）
+│       ├── writer_completeness.csv         # 每位作者的官方/重建字数与选源
+│       ├── writer_sources_3sets.csv        # 三种选择的逐作者来源
+│       ├── data_audit.md                   # 数据完整度与来源核对
+│       ├── dictionary.npy                  # 行字典（3057 类）
+│       ├── mydict.npy                      # 单字字典（4055 类）
+│       ├── char_boxes.npy                  # 字符边界框先验
+│       ├── char_lengths.npy                # 字符平均长度
+│       ├── page_stats.npy                  # 页面级排版统计
+│       ├── backups/                        # 历史数据/风格缓存备份
 │       └── style_features/
-│           └── *.pt                # 当前选源对应的风格特征缓存
+│           └── *.pt                        # 当前选源对应的风格特征缓存
 ├── checkpoints/
 │   ├── pretrained/
-│   │   ├── .gitkeep                # 保留空目录
-│   │   ├── unetddpm450000.pth      # DDPM 去噪网络权重
-│   │   ├── style_encoder450000.pth # 风格编码器权重
-│   │   └── boxlstm3000.pth         # 行布局 LSTM 权重
+│   │   ├── unetddpm450000.pth              # DDPM 去噪网络权重
+│   │   ├── style_encoder450000.pth         # 风格编码器权重
+│   │   └── boxlstm3000.pth                 # 行布局 LSTM 权重
 │   └── finetuned/
-│       └── .gitkeep                # 保留空目录
 ├── src/
 │   ├── models/
-│   │   ├── __init__.py             # 模型包初始化
-│   │   ├── basemodel.py            # 1D U-Net 基础模块
-│   │   ├── unet_ddpm.py            # DDPM 训练/采样
-│   │   ├── style_encoder.py        # 多尺度风格编码器
-│   │   └── box_lstm.py             # 行布局 LSTM
+│   │   ├── __init__.py
+│   │   ├── basemodel.py                    # 1D U-Net 基础模块
+│   │   ├── unet_ddpm.py                    # DDPM 训练/采样
+│   │   ├── style_encoder.py                # 多尺度风格编码器
+│   │   └── box_lstm.py                     # 行布局 LSTM
 │   ├── datasets/
-│   │   ├── __init__.py             # 数据包初始化
-│   │   ├── char_dataset.py         # 单字数据集
-│   │   ├── load_pot.py             # .pot 解析
-│   │   ├── load_wptt.py            # .wptt 解析
-│   │   └── page_dataset.py         # 行级数据与字符框提取
+│   │   ├── __init__.py
+│   │   ├── char_dataset.py                 # 单字数据集
+│   │   ├── load_pot.py                     # .pot 解析
+│   │   ├── load_wptt.py                    # .wptt 解析
+│   │   └── page_dataset.py                 # 行级数据与字符框提取
 │   ├── pipeline/
-│   │   ├── __init__.py             # 流水线包初始化
-│   │   ├── box_layout.py           # 条件/无条件布局
-│   │   ├── task_store.py           # 旧任务状态库（未使用）
-│   │   ├── page_generator.py       # 旧整页库（未使用）
-│   │   ├── line_assembler.py       # 单行/单字轨迹拼装
-│   │   └── style_extractor.py      # 风格特征提取
+│   │   ├── __init__.py
+│   │   ├── box_layout.py                   # 条件/无条件布局
+│   │   ├── task_store.py                   # 旧任务状态库（未使用）
+│   │   ├── page_generator.py               # 旧整页库（未使用）
+│   │   ├── line_assembler.py               # 单行/单字轨迹拼装
+│   │   └── style_extractor.py              # 风格特征提取
 │   ├── evaluation/
-│   │   ├── __init__.py             # 评测包初始化
-│   │   ├── char_metrics.py         # 单字内容/风格/DTW 指标
-│   │   ├── dtw_metric.py           # 归一化 DTW
-│   │   └── layout_metrics.py       # ∇1–∇8 布局指标
+│   │   ├── __init__.py
+│   │   ├── char_metrics.py                 # 单字内容/风格/DTW 指标
+│   │   ├── dtw_metric.py                   # 归一化 DTW
+│   │   └── layout_metrics.py               # ∇1–∇8 布局指标
 │   └── utils/
-│       ├── __init__.py             # 工具包初始化
-│       ├── data_utils.py           # 轨迹清洗、归一化
-│       ├── draw_utils.py           # 轨迹/页面绘制
-│       └── logger.py               # 日志配置
+│       ├── __init__.py
+│       ├── data_utils.py                   # 轨迹清洗、归一化
+│       ├── draw_utils.py                   # 轨迹/页面绘制
+│       └── logger.py                       # 日志配置
 ├── scripts/
 │   ├── data/
-│   │   ├── rebuild_datas.py        # 从 .pot 重建单字数据
-│   │   ├── make_data_sets.py       # 生成 set1/set2/set3
-│   │   ├── select_data_choice.py   # 切换 set1/set2/set3
-│   │   ├── build_char_boxes.py     # 统计字符框先验
-│   │   ├── build_char_lengths.py   # 统计字符平均长度
-│   │   ├── build_page_stats.py     # 提取页面排版统计
-│   │   └── prepare_data.py         # 缓存作者风格特征
+│   │   ├── rebuild_datas.py                # 从 .pot 重建单字数据
+│   │   ├── make_data_sets.py               # 生成 set1/set2/set3
+│   │   ├── select_data_choice.py           # 切换 set1/set2/set3
+│   │   ├── build_char_boxes.py             # 统计字符框先验
+│   │   ├── build_char_lengths.py           # 统计字符平均长度
+│   │   ├── build_page_stats.py             # 提取页面排版统计
+│   │   └── prepare_data.py                 # 缓存作者风格特征
 │   ├── train/
-│   │   └── train_layout.py         # 训练行布局 LSTM
+│   │   └── train_layout.py                 # 训练行布局 LSTM
 │   ├── inference/
-│   │   ├── infer_char_spec.py      # 单字入口（读作者 npy）
-│   │   ├── infer_line_official.py  # 官方行级（all_datas）
-│   │   ├── infer_line_spec.py      # 自定义文本行级
-│   │   ├── infer_writer_pages.py   # 页级逐行生成/批量
-│   │   ├── export_page_bundle.py   # 页级中间格式导出
-│   │   └── write_wptt.py           # 生成 .wptt
+│   │   ├── infer_char_spec.py              # 单字入口（读作者 npy）
+│   │   ├── infer_line_official.py          # 官方行级（all_datas）
+│   │   ├── infer_line_spec.py              # 自定义文本行级
+│   │   ├── infer_writer_pages.py           # 页级逐行生成/批量
+│   │   ├── export_page_bundle.py           # 页级中间格式导出
+│   │   └── write_wptt.py                   # 生成 .wptt
 │   ├── powershell/
-│   │   ├── infer-single-page.ps1
-│   │   ├── infer-single-line-official.ps1
-│   │   └── infer-batch-pages.ps1
+│   │   ├── infer-single-page.ps1           # 指定 WPTT 单页生成
+│   │   ├── infer-single-line-official.ps1  # 官方 all_datas 单行生成
+│   │   └── infer-batch-pages.ps1           # 按书写者批量页级生成
 │   └── evaluation/
-│       ├── evaluate_spec_page.py   # 页级结构验收
-│       ├── evaluate_layout.py      # 布局指标评测
-│       └── compare_single_char.py  # 官方式单字对比
+│       ├── evaluate_spec_page.py           # 页级结构验收
+│       ├── evaluate_layout.py              # 布局指标评测
+│       └── compare_single_char.py          # 官方式单字对比
 ├── outputs/
-│   ├── eval_layout_retest.json     # 当前布局指标结果
-│   └── experiments/_spec_test/     # 小样本验收图/结果（不提交）
-├── requirements.txt                # Python 依赖
-├── .gitignore                      # Git 忽略规则
-├── LICENSE                         # MIT 许可证
-└── README.md                       # 项目说明
+│   ├── eval_layout_retest.json             # 当前布局指标结果
+│   └── experiments/_spec_test/             # 小样本验收结果
+├── requirements.txt
+├── .gitignore
+├── LICENSE
+└── README.md
 ```
 
 ## 3. 环境配置
@@ -478,6 +476,19 @@ python scripts/inference/infer_writer_pages.py `
 python scripts/evaluation/evaluate_layout.py     --config configs/default.yaml     --n_writers 200 --lines_per_writer 3 --prefix_len 10     --output outputs/eval_layout_retest.json
 ```
 
+∇1–∇8 为论文 Table 2 定义的相邻字符二值几何特征差异，数值越低表示生成布局与真实布局越接近：
+
+| 指标 | 含义 |
+|---|---|
+| ∇1 | 相邻字符几何中心的平均垂直距离 |
+| ∇2 | 相邻字符几何中心的平均水平距离 |
+| ∇3 | 相邻字符上边界的平均距离 |
+| ∇4 | 相邻字符下边界的平均距离 |
+| ∇5 | 相邻字符左边界的平均距离 |
+| ∇6 | 相邻字符右边界的平均距离 |
+| ∇7 | 相邻字符边界框高度的平均比值 |
+| ∇8 | 相邻字符边界框宽度的平均比值 |
+
 当前实测：
 
 - 代理测试集：`all_datas` 最后 200 页，每页 3 行；
@@ -582,6 +593,8 @@ python scripts/evaluation/evaluate_layout.py     --config configs/default.yaml  
 - **处理**：README 与 `evaluate_layout.py` 仅报告布局 ∇1–∇8；AR/CR 保留为不可复现项。
 
 ## 10. 已知限制
+
+数据缺失的完整原因、处理方式和剩余限制见：[docs/data_missing.md](<docs/data_missing.md>)。文档区分官方数据、重建数据和项目扩展，不将重建结果表述为官方数据。
 
 - **`all_datas.npy` 不是全量**：只有 1219 / 5092 页；无官方行参考的页默认禁止生成。
 - **发布版 WPTT 没有字符级笔画索引**：读完后剩余 0 字节，无法精确恢复 `duration` 和字符框。
